@@ -24,7 +24,7 @@ import datetime
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from dispatch import load_cfg, sniff_text
+from dispatch import load_cfg, sniff_text, match_explicit_override, match_by_parties, match_client
 from parties import extract_parties
 
 STATUS_MAP = [
@@ -79,26 +79,33 @@ def norm_status(text):
 
 
 def find_client(name, path, cfg, parent=""):
-    """先按文件名/所在文件夹找客户，再按当事人主体找。"""
-    for c in cfg["clients"]:
-        if c.get("weak"):
-            continue
-        for a in sorted(c["aliases"], key=len, reverse=True):
-            if len(a) >= 2 and a in name:
-                return c["name"], a
-            if parent and len(a) >= 2 and a in parent:
-                return c["name"], f"文件夹「{parent}」"
+    """与 dispatch.py 保持完全一致的判定顺位：
+    0) 人工显式指定（所在子夹 / 文件名最开头 客户- 或 【客户】）
+    1) 合同当事人主体（若与文件名中间命中不同客户，判冲突不擅自加客户前缀）
+    2) 文件名非开头命中
+    3) file_rules 固定规则
+    """
+    rel = os.path.join(parent, name) if parent else name
+    ec, ewhy = match_explicit_override(rel, cfg["clients"])
+    if ec is not None:
+        return ec["name"], ewhy
+
     try:
         parties = extract_parties(sniff_text(path))
     except Exception:
         parties = {}
-    for role, pname in parties.items():
-        for c in cfg["clients"]:
-            if c.get("weak"):
-                continue
-            for a in sorted(c["aliases"], key=len, reverse=True):
-                if len(a) >= 3 and a in pname:
-                    return c["name"], f"{role}:{pname}"
+    pc, pwhy, plow = match_by_parties(parties, cfg["clients"])
+    fc, fwhy, flow = match_client(rel, cfg["clients"])
+
+    if pc is not None and not plow:
+        if fc is not None and not flow and fc["name"] != pc["name"]:
+            return "", f"冲突待定：{pwhy} vs {fwhy}"
+        return pc["name"], pwhy
+    if pwhy:
+        return "", pwhy
+    if fc is not None and not flow:
+        return fc["name"], fwhy
+
     for r in cfg.get("file_rules", []):
         if r["pattern"] in name:
             rc = r["client"]

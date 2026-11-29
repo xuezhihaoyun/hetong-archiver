@@ -3,7 +3,7 @@
 <img src="assets/banner.svg" alt="hetong-archiver — 合同文件自动归档与统一命名流水线" width="100%">
 
 <p>
-  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.1-153152?style=flat-square" alt="version"></a>
+  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.2-153152?style=flat-square" alt="version"></a>
   <img src="https://img.shields.io/badge/python-3.9%2B%20Zero%20Deps-1E6F50?style=flat-square" alt="python">
   <img src="https://img.shields.io/badge/storage-Local%20%7C%20Cloud%20Drive-2B5B84?style=flat-square" alt="storage">
   <img src="https://img.shields.io/badge/mode-Dry--Run%20First-B7791F?style=flat-square" alt="mode">
@@ -19,7 +19,7 @@
   <a href="#内置-python-脚本">Python 脚本</a> &nbsp;·&nbsp;
   <a href="#通用目录与存储方式差异">目录与网盘差异</a> &nbsp;·&nbsp;
   <a href="#快速开始">快速开始</a> &nbsp;·&nbsp;
-  <a href="#六级判定与统一命名">规则说明</a> &nbsp;·&nbsp;
+  <a href="#判定顺位与统一命名">规则说明</a> &nbsp;·&nbsp;
   <a href="#作者与授权">作者与授权</a>
 </p>
 
@@ -74,7 +74,7 @@ flowchart LR
       保密协议标准版.docx                                (空白模板/标准版)
 
 【需人工确认，暂不移动】
-      明德中学-合作协议-20261129.docx                    (当事人与文件名冲突：当事人 甲方「星海科技」 vs 文件名含「明德中学」)
+      场地服务合同-关于明德中学项目-20261129.docx       (当事人与文件名冲突：当事人 甲方「星海科技」 vs 文件名含「明德中学」)
 
 （演练模式，未移动任何文件。确认无误后加 --apply 执行）
 ```
@@ -157,20 +157,21 @@ bash install_watcher.sh --uninstall  # 卸载，回到手工模式
 
 目录位于 iCloud Drive、桌面或文稿时，需为真实 Python 二进制授一次「完全磁盘访问权限」，步骤见 [自动归档.md](./自动归档.md)。
 
-## 六级判定与统一命名
+## 判定顺位与统一命名
 
-### 六级判定顺序
+### 判定顺序（人工显式指定最高优先）
 
-客户指委托方，不等于合同里的甲方或乙方：
+客户指委托方，不等于合同里的甲方或乙方；如果合同正文里根本没有客户名字（或正文写了另一家已知客户），直接在**文件名最开头加 `<客户名>-` / `【<客户名>】`**，或把文件放进 **`中转/<客户名>/` 子夹**，即可第 0 顺位直接归类：
 
 | 顺序 | 判定依据 | 置信度 | 自动移动 |
 | :---: | :--- | :---: | :---: |
-| 1 | 合同当事人主体（抽甲方/乙方/委托方/发包方比对别名；与文件名指向不同客户时直接判冲突进待定） | 高 | 是 |
-| 2 | 文件名或所在子文件夹名命中客户别名 | 高 | 是 |
-| 3 | 正文关键词（仅别名 ≥ 3 字参与匹配，防短词误伤） | 中 | 是 |
-| 4 | 固定规则 `file_rules`（人工确认沉淀的关键词 → 客户 / `__TEMPLATE__` / `__OTHER__`） | 高 | 是 |
-| 5 | 空白模板（无主体，且文件名含模板字样或正文前 800 字含 ≥ 3 处 `____`） | 自动 | 是（进 `其他/模板库`） |
-| 6 | 未命中或冲突 → 留在 `中转/` 原地，输出待人工确认清单 | — | 否 |
+| 0 | **人工显式指定**：放进 `中转/<客户名>/` 子夹，或文件名最开头写 `<客户名>-` / `【<客户名>】`（直接覆盖正文） | 最高 | 是 |
+| 1 | **合同当事人主体**：抽甲方/乙方/委托方/发包方比对别名（若文件名中间偶然命中另一已知客户，仍判冲突进待定） | 高 | 是 |
+| 2 | **文件名非开头命中**客户别名 | 高 | 是 |
+| 3 | **正文关键词**（仅别名 ≥ 3 字参与匹配，防短词误伤） | 中 | 是 |
+| 4 | **固定规则 `file_rules`**（人工确认沉淀的关键词 → 客户 / `__TEMPLATE__` / `__OTHER__`） | 高 | 是 |
+| 5 | **空白模板**（无主体，且文件名含模板字样或正文前 800 字含 ≥ 3 处 `____`） | 自动 | 是（进 `其他/模板库`） |
+| 6 | **未命中或冲突** → 留在 `中转/` 原地，输出待人工确认清单 | — | 否 |
 
 `weak: true` 的弱别名只作提示，不触发自动移动。
 

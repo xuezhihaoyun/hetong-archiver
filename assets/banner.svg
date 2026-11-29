@@ -65,7 +65,7 @@
     <circle cx="38" cy="22" r="4.5" fill="#FFFFFF" fill-opacity="0.28"/>
     <circle cx="54" cy="22" r="4.5" fill="#FFFFFF" fill-opacity="0.28"/>
     <text x="394" y="26" text-anchor="end" fill="#8EAAC8" font-size="11.5"
-          font-family="'SF Mono', Menlo, Consolas, monospace">v1.1.1 · CLI / Agent Skill</text>
+          font-family="'SF Mono', Menlo, Consolas, monospace">v1.1.2 · CLI / Agent Skill</text>
     <line x1="16" y1="38" x2="398" y2="38" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
 
     <!-- Step 1 -->

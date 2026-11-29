@@ -3,7 +3,7 @@
 <img src="assets/banner.svg" alt="hetong-archiver — Party-aware Contract Archiving and Naming Pipeline" width="100%">
 
 <p>
-  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.1-153152?style=flat-square" alt="version"></a>
+  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.2-153152?style=flat-square" alt="version"></a>
   <img src="https://img.shields.io/badge/python-3.9%2B%20Zero%20Deps-1E6F50?style=flat-square" alt="python">
   <img src="https://img.shields.io/badge/storage-Local%20%7C%20Cloud%20Drive-2B5B84?style=flat-square" alt="storage">
   <img src="https://img.shields.io/badge/mode-Dry--Run%20First-B7791F?style=flat-square" alt="mode">
@@ -70,7 +70,7 @@ Dry-run is always the default mode. No files are renamed or moved until `--apply
       保密协议标准版.docx                                (Blank template)
 
 【需人工确认，暂不移动】
-      明德中学-合作协议-20261129.docx                    (Conflict: party vs filename mismatch)
+      场地服务合同-关于明德中学项目-20261129.docx       (Conflict: party vs middle-of-filename mismatch)
 ```
 
 ## Python Scripts
@@ -150,14 +150,15 @@ bash install_watcher.sh --uninstall  # Remove watcher and return to manual mode
 
 ## Classification & Naming
 
-### 6-Tier Routing Waterfall
+### Routing Waterfall (Explicit Override First)
 
-In legal practice, the **client** is the instructing party, rather than automatically Party A or Party B:
+In legal practice, the **client** is the instructing party, rather than automatically Party A or Party B. When a client's name does not appear inside the contract body (or another known client appears as counterparty), place the file inside `中转/<Client>/` or prepend `<Client>-` / `【<Client>】` at the very start of the filename to override routing directly:
 
 | Tier | Signal | Confidence | Auto-Move |
 | :---: | :--- | :---: | :---: |
-| 1 | **Contracting parties** extracted from body text (if party and filename point to different clients, held as a conflict) | High | Yes |
-| 2 | **Filename or parent subfolder** matches a client alias | High | Yes |
+| 0 | **Explicit user override**: subfolder `中转/<Client>/`, or leading filename prefix `<Client>-` / `【<Client>】` (overrides body text) | Highest | Yes |
+| 1 | **Contracting parties** extracted from body text (if a non-prefix term in the middle of the filename points to another client, held as a conflict) | High | Yes |
+| 2 | **Non-prefix filename match** against client aliases | High | Yes |
 | 3 | **Body keyword fallback** (aliases ≥ 3 chars to avoid substring false positives) | Medium | Yes |
 | 4 | **Explicit `file_rules`** (confirmed keyword → client / `__TEMPLATE__` / `__OTHER__`) | High | Yes |
 | 5 | **Blank template detection** (no parties found + template keyword or ≥ 3 `____` in the first 800 chars) | Auto | Yes (`其他/模板库`) |

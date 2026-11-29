@@ -92,22 +92,33 @@ class TestHetongArchiver(unittest.TestCase):
         self.assertTrue(cfgmod.is_icloud_path("~/Library/Mobile Documents/com~apple~CloudDocs/合同"))
         self.assertFalse(cfgmod.is_icloud_path("~/Documents/合同管理"))
 
-    def test_dispatch_conflict_when_filename_contradicts_party(self):
+    def test_dispatch_explicit_prefix_and_subfolder_override_and_middle_conflict(self):
         root = os.path.join(self.tmp.name, "root")
         inbox = os.path.join(root, "中转")
         archive = os.path.join(root, "00.已经处理")
-        os.makedirs(inbox)
+        os.makedirs(os.path.join(inbox, "明德中学"))
         os.makedirs(archive)
         cfgmod.save_shared(self.cfg, root)
 
-        # 文件名错写成「明德中学」，但合同正文甲方实际是「星海科技有限公司」
-        p = os.path.join(inbox, "明德中学-技术服务合同-20261129.docx")
-        make_docx(p, "<w:p><w:r><w:t>甲方：星海科技有限公司</w:t></w:r></w:p>")
+        # 1) 人工前缀指定（明德中学-开头），即使正文甲方是星海科技，仍以人工前缀为准归明德中学
+        p1 = os.path.join(inbox, "明德中学-委托审阅合同-20261129.docx")
+        make_docx(p1, "<w:p><w:r><w:t>甲方：星海科技有限公司</w:t></w:r></w:p>")
+
+        # 2) 人工方括号前缀指定（【明德中学】开头）
+        p2 = os.path.join(inbox, "【明德中学】合作协议-20261129.docx")
+        make_docx(p2, "<w:p><w:r><w:t>甲方：星海科技有限公司</w:t></w:r></w:p>")
+
+        # 3) 人工子夹指定（中转/明德中学/）
+        p3 = os.path.join(inbox, "明德中学", "第三方采购合同-20261129.docx")
+        make_docx(p3, "<w:p><w:r><w:t>甲方：星海科技有限公司</w:t></w:r></w:p>")
+
+        # 4) 文件名中间偶然含另一客户名（非开头前缀），与正文主体矛盾 → 必须继续拦进待人工确认
+        p4 = os.path.join(inbox, "场地服务合同-关于明德中学项目-20261129.docx")
+        make_docx(p4, "<w:p><w:r><w:t>甲方：星海科技有限公司</w:t></w:r></w:p>")
 
         old_env = os.environ.get("HETONG_ROOT")
         os.environ["HETONG_ROOT"] = root
         try:
-            # 演练模式应拦截冲突，不自动分派
             import io
             from contextlib import redirect_stdout
             buf = io.StringIO()
@@ -119,13 +130,29 @@ class TestHetongArchiver(unittest.TestCase):
             finally:
                 sys.argv = old_argv
             out = buf.getvalue()
-            self.assertIn("需人工确认 1 份", out)
+            self.assertIn("可自动分派 3 份，需人工确认 1 份", out)
+            self.assertIn("人工前缀指定「明德中学」", out)
+            self.assertIn("人工子夹指定「明德中学」", out)
             self.assertIn("当事人与文件名冲突", out)
         finally:
             if old_env is None:
                 os.environ.pop("HETONG_ROOT", None)
             else:
                 os.environ["HETONG_ROOT"] = old_env
+
+    def test_rename_handles_bracket_client_prefix(self):
+        p = os.path.join(self.tmp.name, "【星海科技】技术服务合同-20261129.docx")
+        make_docx(p, "<w:p><w:r><w:t>无主体正文</w:t></w:r></w:p>")
+        new_name, _ = rename.build(os.path.basename(p), p, self.cfg)
+        self.assertEqual(new_name, "星海科技-技术服务合同-20261129.docx")
+
+    def test_rename_does_not_promote_middle_conflict_to_prefix(self):
+        # 文件名中间含明德中学，但正文甲方是星海科技：rename 绝不能误加「明德中学-」前缀骗过 dispatch
+        p = os.path.join(self.tmp.name, "场地服务合同-关于明德中学项目-20261129.docx")
+        make_docx(p, "<w:p><w:r><w:t>甲方：星海科技有限公司</w:t></w:r></w:p>")
+        new_name, info = rename.build(os.path.basename(p), p, self.cfg)
+        self.assertEqual(info["client"], "")
+        self.assertFalse(new_name.startswith("明德中学-"))
 
 
 if __name__ == "__main__":

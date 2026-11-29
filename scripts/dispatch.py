@@ -129,6 +129,53 @@ def sniff_text(path, limit=200000):
     return ""
 
 
+def match_explicit_override(rel_path, clients):
+    """第 0 顺位：人工显式指定（所在子文件夹名，或文件名开头 `<客户名>-` / `【<客户名>】`）。
+    仅匹配非 weak 客户；若同时命中多个不同客户则不触发覆盖，交给后续冲突拦截。
+    返回 (client, 依据) 或 (None, None)。
+    """
+    parts = rel_path.split(os.sep)
+    name = parts[-1]
+    parent = parts[-2] if len(parts) >= 2 else ""
+
+    # 1) 所在子文件夹显式指定（如 中转/星海科技/xxx.docx）
+    if parent:
+        sub_hits = []
+        seen = set()
+        for c in clients:
+            if c.get("weak"):
+                continue
+            for a in sorted(c["aliases"], key=len, reverse=True):
+                if len(a) >= 2 and a in parent:
+                    if c["name"] not in seen:
+                        seen.add(c["name"])
+                        sub_hits.append((c, f"人工子夹指定「{parent}」"))
+                    break
+        if len(sub_hits) == 1:
+            return sub_hits[0]
+        if len(sub_hits) > 1:
+            return None, None
+
+    # 2) 文件名最开头显式前缀（【客户名】... / [客户名]... / 客户名-... / 客户名_... / 客户名 ...）
+    prefix_hits = []
+    seen = set()
+    for c in clients:
+        if c.get("weak"):
+            continue
+        for a in sorted(c["aliases"], key=len, reverse=True):
+            if len(a) < 2:
+                continue
+            pat = r"^(?:[【\[]" + re.escape(a) + r"[】\]]|" + re.escape(a) + r"[\-_—\s]+)"
+            if re.match(pat, name):
+                if c["name"] not in seen:
+                    seen.add(c["name"])
+                    prefix_hits.append((c, f"人工前缀指定「{a}」"))
+                break
+    if len(prefix_hits) == 1:
+        return prefix_hits[0]
+    return None, None
+
+
 def match_client(rel_path, clients):
     """返回 (client, 依据, 是否低置信) 或 (None, None, False)。"""
     parts = rel_path.split(os.sep)
@@ -248,10 +295,16 @@ def main():
     plan, hold = [], []
     tpl_patterns = cfg.get("template_patterns", ["模板", "标准版", "甲方版"])
     for rel, full in files:
+        # 第 0 顺位：人工显式指定（中转/<客户>/ 子夹，或文件名最开头 客户-/【客户】）→ 直接优先，覆盖正文
+        ec, ewhy = match_explicit_override(rel, cfg["clients"])
+        if ec is not None:
+            plan.append((rel, full, ec, target_dir(archive_abs, ec), ewhy))
+            continue
+
         ctext = sniff_text(full)
         parties = extract_parties(ctext)
 
-        # 第一优先：合同当事人主体；第二优先：文件名/所在文件夹（两者冲突时进待定，绝不盲归）
+        # 第一优先：合同当事人主体；第二优先：文件名非开头命中（两者冲突时进待定，绝不盲归）
         pc, pwhy, plow = match_by_parties(parties, cfg["clients"])
         fc, fwhy, flow = match_client(rel, cfg["clients"])
 
