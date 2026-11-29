@@ -3,7 +3,7 @@
 <img src="assets/banner.svg" alt="hetong-archiver — 合同文件自动归档与统一命名流水线" width="100%">
 
 <p>
-  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.2-153152?style=flat-square" alt="version"></a>
+  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.3-153152?style=flat-square" alt="version"></a>
   <img src="https://img.shields.io/badge/python-3.9%2B%20Zero%20Deps-1E6F50?style=flat-square" alt="python">
   <img src="https://img.shields.io/badge/storage-Local%20%7C%20Cloud%20Drive-2B5B84?style=flat-square" alt="storage">
   <img src="https://img.shields.io/badge/mode-Dry--Run%20First-B7791F?style=flat-square" alt="mode">
@@ -67,14 +67,14 @@ flowchart LR
 
 【自动分派】
 
-  ▸ 2026年星海科技/
-      星海科技-技术服务合同-审核回复-V2-20261129.docx   (当事人 甲方「星海科技有限公司」)
+  ▸ 2026年云帆科技/
+      云帆科技-技术服务合同-审核回复-V2-20261129.docx   (当事人 甲方「云帆科技有限公司」)
 
   ▸ 模板库/
       保密协议标准版.docx                                (空白模板/标准版)
 
 【需人工确认，暂不移动】
-      场地服务合同-关于明德中学项目-20261129.docx       (当事人与文件名冲突：当事人 甲方「星海科技」 vs 文件名含「明德中学」)
+      场地服务合同-关于恒信商贸项目-20261129.docx       (当事人与文件名冲突：当事人 甲方「云帆科技」 vs 文件名含「恒信商贸」)
 
 （演练模式，未移动任何文件。确认无误后加 --apply 执行）
 ```
@@ -86,9 +86,9 @@ flowchart LR
 | 脚本 | 核心职责 | 独立运行示例 |
 | :--- | :--- | :--- |
 | `scripts/init_config.py` | 扫描 `00.已经处理/` 生成本机 `local.json` 与共享 `config.json`（保留已有别名与规则，缺子夹自动建） | `python3 scripts/init_config.py --root "$HOME/Documents/合同管理"` |
-| `scripts/parties.py` | 从正文抽取甲方/乙方/委托方/发包方等主体，兼容英文括注逗号与空白占位过滤 | 供 `dispatch.py`、`rename.py` 调用 |
+| `scripts/parties.py` | 首尾双扫（前 6000 字＋尾 3000 字覆盖落款盖章区）抽取甲乙方等主体，兼容英文括注逗号与空白过滤 | 供 `dispatch.py`、`rename.py` 调用 |
 | `scripts/rename.py` | 按固定规则统一改名、状态词归一化（如 `修改稿 → 修订版`），每次输出可回退的 CSV 台账 | `python3 scripts/rename.py "<中转路径>" [--apply]` |
-| `scripts/dispatch.py` | 剥离 Word `<w:del>` 修订删除块并还原换行；PDF 优先 `pdftotext` 回退 Spotlight；按六级规则分派 | `python3 scripts/dispatch.py [--apply] [--fallback]` |
+| `scripts/dispatch.py` | 读 `.docx`（剥离 `<w:del>` 修订删除块＋读页眉＋保留换行）与 `.pdf`（优先 `pdftotext`），按顺位分派；有待定件时自动在中转生成 `_待定清单.md`，清零后自动消失 | `python3 scripts/dispatch.py [--apply] [--fallback]` |
 | `scripts/auto_archive.py` | macOS 后台监听入口：等文件稳定 4 秒 → iCloud 按需 `brctl download` → 改名归档 → 弹通知 | `python3 scripts/auto_archive.py` |
 | `scripts/cfg.py` | 两层配置加载与 `is_icloud_path()` 判定，非 iCloud 目录静默跳过 iCloud 检查 | 公共配置模块 |
 | `scripts/test_archiver.py` | 标准库 `unittest` 回归测试（修订删除剔除、冲突拦截、特殊规则过滤、状态映射） | `python3 scripts/test_archiver.py` |
@@ -101,8 +101,8 @@ flowchart LR
 <你的合同根目录>/                  # 通过 --root 指定任意路径
 ├── 中转/                          # 审完待归档的合同放这里
 ├── 00.已经处理/                   # 按客户分夹归档
-│   ├── 2026年星海科技/
-│   ├── 2026年明德中学/
+│   ├── 2026年云帆科技/
+│   ├── 2026年恒信商贸/
 │   └── 其他/模板库/               # 自动归入的空白模板
 └── .合同归档/
     └── config.json                # 客户别名与固定规则表（不进 git）
@@ -171,7 +171,7 @@ bash install_watcher.sh --uninstall  # 卸载，回到手工模式
 | 3 | **正文关键词**（仅别名 ≥ 3 字参与匹配，防短词误伤） | 中 | 是 |
 | 4 | **固定规则 `file_rules`**（人工确认沉淀的关键词 → 客户 / `__TEMPLATE__` / `__OTHER__`） | 高 | 是 |
 | 5 | **空白模板**（无主体，且文件名含模板字样或正文前 800 字含 ≥ 3 处 `____`） | 自动 | 是（进 `其他/模板库`） |
-| 6 | **未命中或冲突** → 留在 `中转/` 原地，输出待人工确认清单 | — | 否 |
+| 6 | **未命中或冲突** → 留在 `中转/` 原地；实际执行时在中转自动生成 `_待定清单.md`（列出抽到的甲乙方与处理提示），待定清零后该清单自动消失 | — | 否 |
 
 `weak: true` 的弱别名只作提示，不触发自动移动。
 
@@ -181,7 +181,7 @@ bash install_watcher.sh --uninstall  # 卸载，回到手工模式
 客户-合同名（标的/对方）（客户标记）-状态-版本-YYYYMMDD.扩展名
 ```
 
-- 示例：`星海科技-技术服务合同（华南机房项目）（双审）-审核回复-V2-20261128.docx`
+- 示例：`云帆科技-技术服务合同（华南机房项目）（双审）-审核回复-V2-20261128.docx`
 - 状态词固定七个：`拟定稿-P`、`草稿`、`修订版`、`审核回复`、`批注版`、`定稿`、`签署版`（`修改稿 / 修订稿` 自动归一为 `修订版`）。
 - 合同名照原文保留；查不出日期不写，不猜。
 

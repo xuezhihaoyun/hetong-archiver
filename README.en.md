@@ -3,7 +3,7 @@
 <img src="assets/banner.svg" alt="hetong-archiver — Party-aware Contract Archiving and Naming Pipeline" width="100%">
 
 <p>
-  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.2-153152?style=flat-square" alt="version"></a>
+  <a href="https://github.com/xuezhihaoyun/hetong-archiver/commits/main"><img src="https://img.shields.io/badge/version-v1.1.3-153152?style=flat-square" alt="version"></a>
   <img src="https://img.shields.io/badge/python-3.9%2B%20Zero%20Deps-1E6F50?style=flat-square" alt="python">
   <img src="https://img.shields.io/badge/storage-Local%20%7C%20Cloud%20Drive-2B5B84?style=flat-square" alt="storage">
   <img src="https://img.shields.io/badge/mode-Dry--Run%20First-B7791F?style=flat-square" alt="mode">
@@ -64,13 +64,13 @@ Dry-run is always the default mode. No files are renamed or moved until `--apply
 待归档共 3 份：可自动分派 2 份，需人工确认 1 份
 
 【自动分派】
-  ▸ 2026年星海科技/
-      星海科技-技术服务合同-审核回复-V2-20261129.docx   (Party: Party A "星海科技有限公司")
+  ▸ 2026年云帆科技/
+      云帆科技-技术服务合同-审核回复-V2-20261129.docx   (Party: Party A "云帆科技有限公司")
   ▸ 模板库/
       保密协议标准版.docx                                (Blank template)
 
 【需人工确认，暂不移动】
-      场地服务合同-关于明德中学项目-20261129.docx       (Conflict: party vs middle-of-filename mismatch)
+      场地服务合同-关于恒信商贸项目-20261129.docx       (Conflict: party vs middle-of-filename mismatch)
 ```
 
 ## Python Scripts
@@ -80,9 +80,9 @@ All scripts rely solely on the **Python 3.9+ standard library** (`pip install` i
 | Script | Responsibility | Standalone CLI |
 | :--- | :--- | :--- |
 | `scripts/init_config.py` | Scans `00.已经处理/` to build/update `local.json` and `<root>/.合同归档/config.json` (preserves existing aliases/rules and auto-creates missing folders) | `python3 scripts/init_config.py --root "$HOME/Documents/contracts"` |
-| `scripts/parties.py` | Extracts Chinese contract party names (Party A/B, Principal/Agent, Lessor/Lessee, etc.), handles commas inside English parenthetical names, filters blanks | Imported by `dispatch.py` & `rename.py` |
+| `scripts/parties.py` | Head-and-tail dual scan (first 6,000 + last 3,000 chars for signature blocks) extracting Chinese contract party names | Imported by `dispatch.py` & `rename.py` |
 | `scripts/rename.py` | Normalizes filenames to `Client-Title(Scope)(Tag)-Status-Version-YYYYMMDD.ext`, maps legacy status terms, writes a reversible CSV ledger | `python3 scripts/rename.py "<inbox_path>" [--apply]` |
-| `scripts/dispatch.py` | Strips Word `<w:del>` tracked deletions and restores paragraph breaks in `.docx`; reads `.pdf` via `pdftotext` (fallback to macOS Spotlight); runs 6-tier routing | `python3 scripts/dispatch.py [--apply] [--fallback]` |
+| `scripts/dispatch.py` | Reads `.docx` (strips `<w:del>` deletions + reads headers + preserves paragraphs) & `.pdf` (`pdftotext` first); auto-creates `_待定清单.md` in inbox when items remain and auto-removes it once cleared | `python3 scripts/dispatch.py [--apply] [--fallback]` |
 | `scripts/auto_archive.py` | Background runner for macOS `launchd`: waits 4s for write stability, triggers `brctl download` if on iCloud, runs rename + dispatch, posts a notification | `python3 scripts/auto_archive.py` |
 | `scripts/cfg.py` | Two-layer config loader with `is_icloud_path()` detection so non-iCloud folders skip iCloud checks cleanly | Shared config helper |
 | `scripts/test_archiver.py` | Standard-library `unittest` regression suite covering `<w:del>` stripping, party/filename conflicts, special rule targets, and status mapping | `python3 scripts/test_archiver.py` |
@@ -95,8 +95,8 @@ All scripts rely solely on the **Python 3.9+ standard library** (`pip install` i
 <your-contract-root>/              # Any path passed via --root
 ├── 中转/                          # Reviewed files waiting to be archived
 ├── 00.已经处理/                   # Per-client archive folders
-│   ├── 2026年星海科技/
-│   ├── 2026年明德中学/
+│   ├── 2026年云帆科技/
+│   ├── 2026年恒信商贸/
 │   └── 其他/模板库/               # Auto-routed blank templates
 └── .合同归档/
     └── config.json                # Client aliases & rules (kept out of git)
@@ -162,7 +162,7 @@ In legal practice, the **client** is the instructing party, rather than automati
 | 3 | **Body keyword fallback** (aliases ≥ 3 chars to avoid substring false positives) | Medium | Yes |
 | 4 | **Explicit `file_rules`** (confirmed keyword → client / `__TEMPLATE__` / `__OTHER__`) | High | Yes |
 | 5 | **Blank template detection** (no parties found + template keyword or ≥ 3 `____` in the first 800 chars) | Auto | Yes (`其他/模板库`) |
-| 6 | **Unmatched or conflicting** → kept in inbox and listed for manual decision | — | No |
+| 6 | **Unmatched or conflicting** → kept in inbox; `--apply` writes `_待定清单.md` showing extracted parties & hints, and automatically removes it once all pending items are resolved | — | No |
 
 Aliases marked `"weak": true` (such as frequent counterparties) only produce hints and never trigger automatic moves.
 
@@ -172,7 +172,7 @@ Aliases marked `"weak": true` (such as frequent counterparties) only produce hin
 Client-ContractTitle(Scope/Counterparty)(ClientTag)-Status-Version-YYYYMMDD.ext
 ```
 
-- Example: `星海科技-技术服务合同（华南机房项目）（双审）-审核回复-V2-20261128.docx`
+- Example: `云帆科技-技术服务合同（华南机房项目）（双审）-审核回复-V2-20261128.docx`
 - Normalized status set: `拟定稿-P`, `草稿`, `修订版`, `审核回复`, `批注版`, `定稿`, `签署版`.
 - Original contract titles are preserved verbatim; unknown dates are omitted rather than guessed.
 

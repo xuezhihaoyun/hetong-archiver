@@ -25,7 +25,7 @@ import shutil
 import sys
 import datetime
 
-from parties import extract_parties, has_parties
+from parties import extract_parties, has_parties, summary as party_summary
 
 import cfg as cfgmod
 
@@ -64,16 +64,66 @@ def is_ignored(name, patterns):
 
 
 def scan_inbox(inbox_abs, ignore):
-    """返回 [(相对路径, 绝对路径)]，跳过隐藏目录与忽略文件。"""
+    """返回 [(相对路径, 绝对路径)]，跳过隐藏目录、忽略文件与自动生成的待定清单。"""
     out = []
     for dirpath, dirnames, filenames in os.walk(inbox_abs):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for fn in filenames:
-            if fn.startswith(".") or is_ignored(fn, ignore):
+            if fn.startswith(".") or fn == cfgmod.PENDING_FILENAME or is_ignored(fn, ignore):
                 continue
             full = os.path.join(dirpath, fn)
             out.append((os.path.relpath(full, inbox_abs), full))
     return sorted(out)
+
+
+def sync_pending_board(inbox_abs, remaining_hold):
+    """在中转根目录维护 `_待定清单.md`：
+    - 有待定件时生成或更新（内容无变化时不重写，避免同步盘与 launchd 反复触发）；
+    - 无待定件时自动移除，完成轮转。
+    """
+    board_path = os.path.join(inbox_abs, cfgmod.PENDING_FILENAME)
+    if not remaining_hold:
+        if os.path.exists(board_path):
+            try:
+                os.remove(board_path)
+                print(f"· 待定已清零，自动移除：{cfgmod.PENDING_FILENAME}")
+            except OSError:
+                pass
+        return
+
+    lines = [
+        "# 待定合同清单（处理完自动消失）",
+        "",
+        f"共 {len(remaining_hold)} 份合同暂留在中转目录，未被自动移动。",
+        "",
+        "处理方式（任选其一，下一轮归档跑完后本清单自动消失）：",
+        "- 老客户漏写名字：在文件名最开头加 `客户名-`（或拖进 `中转/客户名/` 子夹）",
+        "- 新客户：在 `00.已经处理/` 下新建 `<年份>年<客户名>/` 后重跑 `init_config.py`",
+        "- 杂件或一次性散件：直接移入 `00.已经处理/其他/`，或执行 `dispatch.py --apply --fallback`",
+        "",
+        "---",
+        "",
+    ]
+    for idx, (rel, why, parties) in enumerate(remaining_hold, 1):
+        lines.append(f"{idx}. **`{rel}`**")
+        lines.append(f"   - 未自动归档原因：{why}")
+        if has_parties(parties):
+            lines.append(f"   - 正文抽到主体：{party_summary(parties, width=32)}（疑似新客户或未登记关联方）")
+        else:
+            lines.append("   - 正文抽到主体：未抽到合同主体（如为非合同杂件或扫描附件，可归入「其他」）")
+        lines.append("")
+
+    content = "\n".join(lines)
+    if os.path.exists(board_path):
+        try:
+            with open(board_path, encoding="utf-8") as fh:
+                if fh.read() == content:
+                    return
+        except OSError:
+            pass
+    with open(board_path, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    print(f"· 已更新待定看板：{os.path.join(os.path.basename(inbox_abs), cfgmod.PENDING_FILENAME)}")
 
 
 def sniff_text(path, limit=200000):
@@ -89,7 +139,11 @@ def sniff_text(path, limit=200000):
             import zipfile
             with zipfile.ZipFile(path) as z:
                 names = [n for n in z.namelist()
-                         if n.endswith("document.xml") or n.startswith("docProps/")]
+                         if n.endswith("document.xml")
+                         or re.match(r"word/header\d*\.xml$", n)
+                         or n.startswith("docProps/")]
+                # 顺序：正文优先，页眉与属性排后，保证正文前 6000 字不被页眉挤占
+                names.sort(key=lambda n: (0 if n.endswith("document.xml") else 1, n))
                 buf = []
                 for n in names:
                     xml = z.read(n).decode("utf-8", "ignore")
@@ -138,7 +192,7 @@ def match_explicit_override(rel_path, clients):
     name = parts[-1]
     parent = parts[-2] if len(parts) >= 2 else ""
 
-    # 1) 所在子文件夹显式指定（如 中转/星海科技/xxx.docx）
+    # 1) 所在子文件夹显式指定（如 中转/云帆科技/xxx.docx）
     if parent:
         sub_hits = []
         seen = set()
@@ -275,6 +329,8 @@ def main():
 
     files = scan_inbox(inbox_abs, cfg.get("ignore", []))
     if not files:
+        if apply_:
+            sync_pending_board(inbox_abs, [])
         print(f"「{cfg['inbox']}」是空的，没有要归档的东西。")
         return
 
@@ -374,9 +430,9 @@ def main():
                 why = "空白模板/标准版"
 
         if client is None:
-            hold.append((rel, why))
+            hold.append((rel, why, parties))
         elif lowconf and not force:
-            hold.append((rel, why + " → 建议 " + client["name"] + "（未移动）"))
+            hold.append((rel, why + " → 建议 " + client["name"] + "（未移动）", parties))
         else:
             plan.append((rel, full, client, target_dir(archive_abs, client), why))
 
@@ -391,8 +447,9 @@ def main():
             print(f"      {rel}   ({why})")
     if hold:
         print("\n【需人工确认，暂不移动】")
-        for rel, why in hold:
-            print(f"      {rel}   ({why})")
+        for rel, why, parties in hold:
+            extra = f" ｜ 抽到主体：{party_summary(parties, width=24)}" if has_parties(parties) else ""
+            print(f"      {rel}   ({why}{extra})")
 
     # 写报告
     os.makedirs(LOG_DIR, exist_ok=True)
@@ -404,20 +461,23 @@ def main():
         for rel, full, client, tdir, why in plan:
             f.write(f"- `{rel}` → `{os.path.basename(tdir)}/`（{why}）\n")
         f.write("\n## 待人工确认\n\n")
-        for rel, why in hold:
-            f.write(f"- `{rel}`（{why}）\n")
+        for rel, why, parties in hold:
+            extra = f"；抽到主体：{party_summary(parties, width=32)}" if has_parties(parties) else ""
+            f.write(f"- `{rel}`（{why}{extra}）\n")
     print(f"\n报告：{report}")
 
     if not apply_:
         print("\n（演练模式，未移动任何文件。确认无误后加 --apply 执行）")
         return
 
+    remaining_hold = hold
     if fallback and hold:
         other = os.path.join(archive_abs, cfg.get("fallback_dir", "其他"))
-        for rel, why in hold:
+        for rel, why, _ in hold:
             plan.append((rel, os.path.join(inbox_abs, rel),
                          {"name": "其他", "dir": cfg.get("fallback_dir", "其他")},
                          other, f"兜底进其他（{why}）"))
+        remaining_hold = []
 
     moved = 0
     for rel, full, client, tdir, why in plan:
@@ -437,7 +497,8 @@ def main():
         except OSError:
             pass
 
-    print(f"\n完成：移动 {moved} 份，待确认 {len(hold)} 份。")
+    sync_pending_board(inbox_abs, remaining_hold)
+    print(f"\n完成：移动 {moved} 份，待确认 {len(remaining_hold)} 份。")
 
 
 if __name__ == "__main__":

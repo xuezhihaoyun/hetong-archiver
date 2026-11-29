@@ -65,18 +65,23 @@ def _is_org(name, role):
     return bool(ORG_END.search(name)) and 4 <= len(name) <= 40
 
 
-def extract_parties(text, limit=8000):
-    """返回 {角色: 名称}，抽不出则返回 {}。"""
+def extract_parties(text, limit=6000, tail_limit=3000):
+    """返回 {角色: 名称}，抽不出则返回 {}。
+    首尾双扫：先扫正文前 `limit` 字，正文更长时补扫文末 `tail_limit` 字（覆盖落款盖章区）。
+    """
     if not text:
         return {}
-    head = text[:limit]
+    if len(text) > limit and tail_limit > 0:
+        sample = text[:limit] + "\n" + text[-tail_limit:]
+    else:
+        sample = text[:limit]
     found = {}
     for label, role in LABELS.items():
         if role in found:
             continue
         # 标签后可有“（发包方）”等括注，随后是冒号与名称
         pat = re.compile(label + r"\s*(?:[（(][^）)]{0,12}[）)])?\s*[:：]?\s*([^\n]{2,60})")
-        for m in pat.finditer(head):
+        for m in pat.finditer(sample):
             name = _clean(m.group(1))
             if not name or FILLER.match(name):
                 continue

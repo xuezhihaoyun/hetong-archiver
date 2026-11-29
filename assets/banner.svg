@@ -65,7 +65,7 @@
     <circle cx="38" cy="22" r="4.5" fill="#FFFFFF" fill-opacity="0.28"/>
     <circle cx="54" cy="22" r="4.5" fill="#FFFFFF" fill-opacity="0.28"/>
     <text x="394" y="26" text-anchor="end" fill="#8EAAC8" font-size="11.5"
-          font-family="'SF Mono', Menlo, Consolas, monospace">v1.1.2 · CLI / Agent Skill</text>
+          font-family="'SF Mono', Menlo, Consolas, monospace">v1.1.3 · CLI / Agent Skill</text>
     <line x1="16" y1="38" x2="398" y2="38" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
 
     <!-- Step 1 -->
@@ -89,6 +89,6 @@
     <!-- Step 3 -->
     <rect x="20" y="178" width="374" height="42" rx="8" fill="#10362D" fill-opacity="0.55" stroke="#6EE7B7" stroke-opacity="0.35" stroke-width="1"/>
     <text x="36" y="196" fill="#6EE7B7" font-size="11.5" font-weight="600" font-family="'SF Mono', Menlo, monospace">03  ARCHIVED</text>
-    <text x="36" y="212" fill="#ECFDF5" font-size="12.5" font-family="'PingFang SC', sans-serif">00.已经处理/2026年星海科技/星海科技-…-20261129.docx</text>
+    <text x="36" y="212" fill="#ECFDF5" font-size="12.5" font-family="'PingFang SC', sans-serif">00.已经处理/2026年云帆科技/云帆科技-…-20261129.docx</text>
   </g>
 </svg>

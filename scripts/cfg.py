@@ -14,6 +14,7 @@ import os
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCAL = os.path.join(BASE, "local.json")
 SHARED_DIRNAME = ".合同归档"
+PENDING_FILENAME = "_待定清单.md"
 
 COMMON_ROOT_CANDIDATES = (
     "~/Library/Mobile Documents/com~apple~CloudDocs/📚合同审查",
@@ -31,7 +32,7 @@ DEFAULTS = {
     "template_dir": "其他/模板库",
     "template_patterns": ["模板", "标准版", "甲方版"],
     "min_content_alias_len": 3,
-    "ignore": [".DS_Store", "~$", ".tmp", ".crdownload"],
+    "ignore": [".DS_Store", "~$", ".tmp", ".crdownload", "_待定清单.md"],
     "file_rules": [],
     "clients": [],
 }

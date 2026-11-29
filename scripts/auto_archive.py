@@ -113,10 +113,17 @@ def main():
         for dp, dn, fn in os.walk(inbox):
             dn[:] = [d for d in dn if not d.startswith(".")]
             for f in fn:
-                if f.startswith(".") or f == ".DS_Store":
+                if f.startswith(".") or f == ".DS_Store" or f == cfgmod.PENDING_FILENAME:
                     continue
                 files.append(os.path.join(dp, f))
         if not files:
+            # 中转里已无真实文件时，若残留旧的 `_待定清单.md` 一并自动清理，完成轮转
+            stale_board = os.path.join(inbox, cfgmod.PENDING_FILENAME)
+            if os.path.exists(stale_board):
+                try:
+                    os.remove(stale_board)
+                except OSError:
+                    pass
             return
 
         wait_stable(files)
@@ -134,7 +141,7 @@ def main():
         left = []
         for dp, dn, fn in os.walk(inbox):
             for f in fn:
-                if not f.startswith(".") and f != ".DS_Store":
+                if not f.startswith(".") and f != ".DS_Store" and f != cfgmod.PENDING_FILENAME:
                     left.append(f)
 
         if archived:
