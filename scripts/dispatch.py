@@ -50,11 +50,11 @@ def check_placeholders(files):
 
 
 def check_conflicts(inbox_abs):
-    """iCloud 冲突副本：名字里带 ' 2'、'conflicted copy' 之类。"""
+    """同步盘冲突副本：名字里带 ' 2.'、'conflicted copy'、'冲突副本' 之类。"""
     out = []
     for dp, dn, fn in os.walk(inbox_abs):
         for f in fn:
-            if re.search(r"( 2\.|conflicted copy|\(conflict)", f, re.I):
+            if re.search(r"( 2\.|conflicted copy|\(conflict|冲突副本)", f, re.I):
                 out.append(os.path.relpath(os.path.join(dp, f), inbox_abs))
     return out
 
@@ -77,32 +77,53 @@ def scan_inbox(inbox_abs, ignore):
 
 
 def sniff_text(path, limit=200000):
-    """尽量取出正文文字用于识别客户：docx 走 zip，doc 走 textutil，pdf 走 Spotlight。"""
+    """尽量取出正文文字用于识别客户：
+    - docx/xlsx/pptx：解 zip 读 XML，先剔除 Word 修订删除块（<w:del>）并保留段落换行；
+    - doc：macOS 走 textutil；
+    - pdf：优先 pdftotext（跨平台、无索引延迟），失败时在 macOS 回退 Spotlight mdls。
+    """
     ext = os.path.splitext(path)[1].lower()
     try:
         if ext in (".docx", ".xlsx", ".pptx"):
+            import html
             import zipfile
-            import re as _re
             with zipfile.ZipFile(path) as z:
                 names = [n for n in z.namelist()
                          if n.endswith("document.xml") or n.startswith("docProps/")]
                 buf = []
                 for n in names:
-                    buf.append(z.read(n).decode("utf-8", "ignore"))
-            txt = " ".join(buf)
-            return _re.sub(r"<[^>]+>", " ", txt)[:limit]
-        if ext == ".doc":
+                    xml = z.read(n).decode("utf-8", "ignore")
+                    # 剔除 Word 修订删除与移出内容，避免已删旧主体污染识别
+                    xml = re.sub(r"<w:del\b[^>]*>.*?</w:del>", "", xml, flags=re.S)
+                    xml = re.sub(r"<w:moveFrom\b[^>]*>.*?</w:moveFrom>", "", xml, flags=re.S)
+                    # 保留段落/表格行换行，避免甲方行把下一行乙方一并吞掉
+                    xml = re.sub(r"</w:p>|</w:tr>|<w:br\b[^>]*/>", "\n", xml)
+                    xml = re.sub(r"<w:tc\b[^>]*>", " ", xml)
+                    txt = re.sub(r"<[^>]+>", "", xml)
+                    buf.append(html.unescape(txt))
+            return "\n".join(buf)[:limit]
+        if ext == ".doc" and sys.platform == "darwin":
             import subprocess
             r = subprocess.run(["textutil", "-convert", "txt", "-stdout", path],
                                capture_output=True, timeout=30)
             return r.stdout.decode("utf-8", "ignore")[:limit]
         if ext == ".pdf":
             import subprocess
-            r = subprocess.run(["mdls", "-raw", "-name", "kMDItemTextContent", path],
-                               capture_output=True, timeout=30)
-            out = r.stdout.decode("utf-8", "ignore")
-            if out.strip() and out.strip() != "(null)":
-                return out[:limit]
+            try:
+                r = subprocess.run(["pdftotext", path, "-"],
+                                   capture_output=True, timeout=30)
+                if r.returncode == 0:
+                    out = r.stdout.decode("utf-8", "ignore")
+                    if out.strip():
+                        return out[:limit]
+            except FileNotFoundError:
+                pass
+            if sys.platform == "darwin":
+                r = subprocess.run(["mdls", "-raw", "-name", "kMDItemTextContent", path],
+                                   capture_output=True, timeout=30)
+                out = r.stdout.decode("utf-8", "ignore")
+                if out.strip() and out.strip() != "(null)":
+                    return out[:limit]
     except Exception:
         pass
     return ""
@@ -217,33 +238,40 @@ def main():
             for x in ph:
                 print(f"    {x}")
             print()
-        cf = check_conflicts(inbox_abs)
-        if cf:
-            print("⚠ 检测到 iCloud 冲突副本，先处理再归档：")
-            for x in cf:
-                print(f"    {x}")
-            print()
+    cf = check_conflicts(inbox_abs)
+    if cf:
+        print("⚠ 检测到同步盘冲突副本，先处理再归档：")
+        for x in cf:
+            print(f"    {x}")
+        print()
 
     plan, hold = [], []
     tpl_patterns = cfg.get("template_patterns", ["模板", "标准版", "甲方版"])
     for rel, full in files:
-        client, why, lowconf = match_client(rel, cfg["clients"])
-        ctext = ""
-        parties = {}
+        ctext = sniff_text(full)
+        parties = extract_parties(ctext)
 
-        # 第一优先：当事人主体
-        if client is None or lowconf:
-            ctext = sniff_text(full)
-            parties = extract_parties(ctext)
-            pc, pwhy, plow = match_by_parties(parties, cfg["clients"])
-            if pc is not None:
-                client, why, lowconf = pc, pwhy, plow
-            elif pwhy:
-                client, why, lowconf = None, pwhy, True
+        # 第一优先：合同当事人主体；第二优先：文件名/所在文件夹（两者冲突时进待定，绝不盲归）
+        pc, pwhy, plow = match_by_parties(parties, cfg["clients"])
+        fc, fwhy, flow = match_client(rel, cfg["clients"])
 
-        # 仍未命中 → 正文关键词兜底
+        client, why, lowconf = None, "未识别客户", True
+        if pc is not None and not plow:
+            if fc is not None and not flow and fc["name"] != pc["name"]:
+                client = None
+                why = f"当事人与文件名冲突：{pwhy} vs {fwhy}"
+                lowconf = True
+            else:
+                client, why, lowconf = pc, pwhy, False
+        elif pwhy:
+            # 当事人自身分属多个客户 → 冲突待定
+            client, why, lowconf = None, pwhy, True
+        elif fc is not None or (fwhy and fwhy != "文件名/文件夹未识别"):
+            client, why, lowconf = fc, fwhy, flow
+
+        # 第三优先：正文关键词兜底（仅前面未命中或仅低置信命中时）
         if client is None or lowconf:
-            if ctext:
+            if ctext and not (pwhy and "分属多个客户" in pwhy) and not (why and "冲突" in why):
                 hits = []
                 minlen = cfg.get("min_content_alias_len", 3)
                 for c in cfg["clients"]:
@@ -260,7 +288,7 @@ def main():
                     c0, a0 = hits[0]
                     client, why, lowconf = c0, f"正文含「{a0}」", False
                 elif len(names) > 1:
-                    client, why = None, "正文同时命中：" + "、".join(sorted(names))
+                    client, why, lowconf = None, "正文同时命中：" + "、".join(sorted(names)), True
 
         # 人工确认过的固定规则（文件名命中即归属），仅在前面都没判定出来时生效
         if client is None:

@@ -5,15 +5,18 @@
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LABEL="com.xuezhihaoyun.hetong-autuarchive"
+LABEL="com.xuezhihaoyun.hetong-autoarchive"
+OLD_LABEL="com.xuezhihaoyun.hetong-autuarchive"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+OLD_PLIST="$HOME/Library/LaunchAgents/$OLD_LABEL.plist"
 ok()   { printf "  \033[32m✓\033[0m %s\n" "$1"; }
 die()  { printf "  \033[31m✗\033[0m %s\n" "$1"; exit 1; }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   launchctl unload "$PLIST" 2>/dev/null
-  rm -f "$PLIST"
-  ok "已卸载自动归档（文件仍在，删掉中转里的东西不会再自动跑）"
+  launchctl unload "$OLD_PLIST" 2>/dev/null
+  rm -f "$PLIST" "$OLD_PLIST"
+  ok "已卸载自动归档（文件仍在，往中转丢文件不会再自动跑）"
   exit 0
 fi
 
@@ -21,9 +24,16 @@ fi
 REALPY=$(python3 -c "import os,sys;print(os.path.realpath(sys.executable))")
 
 ROOT=$(cd "$DIR/scripts" && python3 -c "import cfg;print(cfg.load()['root'])" 2>/dev/null)
-[[ -n "$ROOT" && -d "$ROOT" ]] || die "找不到合同审查目录，先跑 bash install.sh"
-INBOX="$ROOT/中转"
+INBOX_NAME=$(cd "$DIR/scripts" && python3 -c "import cfg;print(cfg.load()['inbox'])" 2>/dev/null)
+[[ -n "$ROOT" && -d "$ROOT" ]] || die "找不到合同根目录，先跑 bash install.sh --root \"<你的合同目录>\""
+INBOX="$ROOT/${INBOX_NAME:-中转}"
 [[ -d "$INBOX" ]] || die "找不到 $INBOX"
+
+# 若曾装过旧拼写 label，顺手卸载清理
+if [[ -f "$OLD_PLIST" ]]; then
+  launchctl unload "$OLD_PLIST" 2>/dev/null || true
+  rm -f "$OLD_PLIST"
+fi
 
 mkdir -p "$HOME/Library/LaunchAgents" "$DIR/logs"
 

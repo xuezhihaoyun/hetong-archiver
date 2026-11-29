@@ -27,12 +27,24 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from dispatch import load_cfg, sniff_text
 from parties import extract_parties
 
-STATUS = ["拟定稿-P", "拟定稿", "审核回复", "审查批注版", "批注版",
-          "修订版", "修改稿", "定稿", "签署版", "草稿", "最终版"]
+STATUS_MAP = [
+    ("拟定稿-P", "拟定稿-P"),
+    ("拟定稿", "拟定稿-P"),
+    ("审核回复", "审核回复"),
+    ("审查批注版", "批注版"),
+    ("批注版", "批注版"),
+    ("修订版", "修订版"),
+    ("修订稿", "修订版"),
+    ("修改稿", "修订版"),
+    ("修改搞", "修订版"),
+    ("定稿", "定稿"),
+    ("签署版", "签署版"),
+    ("草稿", "草稿"),
+]
 
 JUNK = [r"_副本\d*", r"_copy\d*", r"\(\d+\)", r"（\d+）", r"最终版", r"最后版",
         r"最新版?", r"【[^】]*】", r"\[[^\]]*\]", r"^\s*\d{2,4}\s*",
-        r"部门核对", r"定稿版", r"修改搞", r"修改稿"]
+        r"部门核对", r"定稿版", r"修改搞", r"修改稿", r"修订稿"]
 
 EXT_OK = (".doc", ".docx", ".pdf", ".xls", ".xlsx", ".wps", ".ppt", ".pptx")
 
@@ -59,10 +71,11 @@ def norm_date(text, mtime):
 
 
 def norm_status(text):
-    for s in STATUS:
-        if s in text:
-            return "拟定稿-P" if s == "拟定稿" and "拟定稿-P" in text else s
-    return ""
+    """识别并归一化状态词，返回 (标准状态, 命中的原始片段)。"""
+    for raw, canonical in STATUS_MAP:
+        if raw in text:
+            return canonical, raw
+    return "", ""
 
 
 def find_client(name, path, cfg, parent=""):
@@ -87,8 +100,11 @@ def find_client(name, path, cfg, parent=""):
                 if len(a) >= 3 and a in pname:
                     return c["name"], f"{role}:{pname}"
     for r in cfg.get("file_rules", []):
-        if r["pattern"] in name and r["client"] != "__TEMPLATE__":
-            return r["client"], f"固定规则「{r['pattern']}」"
+        if r["pattern"] in name:
+            rc = r["client"]
+            if rc in ("__TEMPLATE__", "__OTHER__") or rc.startswith("__DIR__:"):
+                continue
+            return rc, f"固定规则「{r['pattern']}」"
     return "", ""
 
 
@@ -96,9 +112,8 @@ def clean_object(text):
     s = text
     for pat in JUNK:
         s = re.sub(pat, " ", s)
-    # 公司名（含“有限公司/分公司”）整段去掉：客户信息已在第一段
+    # 独立公司全称（含“有限公司/分公司”）整段去掉：客户信息已在第一段
     s = re.sub(r"[\u4e00-\u9fa5A-Za-z（）()]{2,25}?(?:股份)?有限公司", " ", s)
-    s = re.sub(r"[（(]深圳[）)]", " ", s)
     # 合同编号类：JM-I-20260316009-1-SUP01 / XC2611…
     s = re.sub(r"[A-Za-z]{2,}-[\w\-]{4,}", " ", s)
     s = re.sub(r"[A-Z]{2}\d{6,}", " ", s)
@@ -111,14 +126,19 @@ def clean_object(text):
     s = re.sub(r"^[\s\-—·、，,0-9]+", "", s)
     s = re.sub(r"[\s\-—·、，,]+$", "", s)
     s = re.sub(r"\s+", "", s)
-    return s[:30] or ""
+    # 安全截断：保留完整合同原文，仅防极端超长文件名，且不把括弧切半
+    if len(s) > 60:
+        s = s[:60]
+        if s.count("（") > s.count("）"):
+            s = s[:s.rindex("（")]
+    return s or ""
 
 
 def build(name, path, cfg, parent=""):
     stem, ext = os.path.splitext(name)
     mtime = os.path.getmtime(path)
     date = norm_date(stem, mtime)
-    status = norm_status(stem)
+    status, status_raw = norm_status(stem)
     marks = [m for m in ["双审"] if m in stem]
     ver = ""
     mv = re.search(r"[Vv](\d+)", stem)
@@ -130,7 +150,9 @@ def build(name, path, cfg, parent=""):
     obj = re.sub(r"20\d{6}(?!\d)", " ", obj)
     obj = re.sub(r"20\d{2}[-.年/]?\d{1,2}[-.月/]?\d{1,2}", " ", obj)
     obj = re.sub(r"(?<!\d)\d{1,2}[.月]\d{1,2}(?!\d)", " ", obj)
-    if status:
+    if status_raw:
+        obj = obj.replace(status_raw, " ")
+    if status and status != status_raw:
         obj = obj.replace(status, " ")
     for m in marks:
         obj = obj.replace(m, " ")
@@ -175,9 +197,11 @@ def main():
             new, info = build(f, p, cfg, "" if parent == os.path.basename(target) else parent)
             rows.append((os.path.relpath(p, target), new, info))
 
-    print(f"{target}\n共 {len(rows)} 份，其中建议改名 {sum(1 for a, b, _ in rows if a != b)} 份\n")
+    changed_cnt = sum(1 for a, b, _ in rows if os.path.basename(a) != b)
+    print(f"{target}\n共 {len(rows)} 份，其中建议改名 {changed_cnt} 份\n")
     for old, new, info in rows:
-        flag = "  " if old == new else "→ "
+        same = (os.path.basename(old) == new)
+        flag = "  " if same else "→ "
         note = f"[{info['how']}]" if info["how"] else ""
         print(f"{flag}{old}\n    {new}  {note}")
 
@@ -198,7 +222,7 @@ def main():
 
     n = 0
     for old, new, _ in rows:
-        if old == new:
+        if os.path.basename(old) == new:
             continue
         src = os.path.join(target, old)
         dst = os.path.join(os.path.dirname(src), new)
