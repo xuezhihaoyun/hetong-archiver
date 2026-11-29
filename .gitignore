@@ -1,0 +1,17 @@
+# 本机配置（含绝对路径）
+local.json
+config.json
+
+# 个人业务备忘与工作过程文件（仅保留在本机，不进入公开仓库）
+references/客户归属备忘.md
+工作过程性文件/
+
+# 运行记录与缓存
+归档日志/
+改名台账/
+自动归档日志.md
+logs/
+.auto_archive.lock
+__pycache__/
+*.pyc
+.DS_Store

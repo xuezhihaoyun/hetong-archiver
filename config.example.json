@@ -1,0 +1,66 @@
+{
+  "_说明": "示例配置（脱敏虚拟数据，仅供参考）。实际使用时运行 bash install.sh --root \"<你的合同目录>\" 会在 <你的合同目录>/.合同归档/config.json 自动生成你自己的规则表。aliases 命中任一关键词即判定为该客户；dir 为 00.已经处理 下的目标文件夹名（null 表示按 <年份>年<name> 自动新建）；weak=true 的别名仅作提示，不触发自动移动。",
+  "root": "~/Documents/合同管理",
+  "inbox": "中转",
+  "archive": "00.已经处理",
+  "review_dir": "中转/_待定",
+  "unmatched_action": "leave",
+  "ignore": [
+    ".DS_Store",
+    "~$",
+    ".tmp",
+    ".crdownload"
+  ],
+  "clients": [
+    {
+      "name": "星海科技",
+      "aliases": [
+        "星海科技",
+        "星海智能",
+        "星海"
+      ],
+      "dir": "2026年星海科技"
+    },
+    {
+      "name": "明德中学",
+      "aliases": [
+        "明德中学",
+        "明德学校"
+      ],
+      "dir": "2026年明德中学"
+    },
+    {
+      "name": "某供应商示例",
+      "aliases": [
+        "某供应商"
+      ],
+      "dir": "2026年明德中学",
+      "weak": true
+    },
+    {
+      "name": "捷达物流",
+      "aliases": [
+        "捷达物流",
+        "捷达供应链"
+      ],
+      "dir": null
+    }
+  ],
+  "template_dir": "其他/模板库",
+  "template_patterns": [
+    "模板",
+    "标准版",
+    "甲方版"
+  ],
+  "min_content_alias_len": 3,
+  "file_rules": [
+    {
+      "pattern": "保密协议模板",
+      "client": "__TEMPLATE__"
+    },
+    {
+      "pattern": "年度框架协议",
+      "client": "星海科技"
+    }
+  ]
+}
